@@ -237,7 +237,21 @@ func (r *Runner) RunReviewer(ctx context.Context, rawPrompt string, ticket SpecT
 		return ReviewVerdict{}, nil, resp, err
 	}
 
-	// Deterministic security & contract enforcement: override optimistic LLM approvals if guardrails trip.
+	// Deterministic static analysis & security enforcement: override optimistic LLM approvals if guardrails trip.
+	staticRes := AnalyzeWorkspace(r.Workspace, design)
+	if len(staticRes.Findings) > 0 {
+		verdict.Findings = append(verdict.Findings, staticRes.Findings...)
+	}
+	if !staticRes.APIMatchesDesign {
+		verdict.ContractChecks.APIMatchesDesign = false
+	}
+	if !staticRes.InjectionSafe {
+		verdict.SecurityChecks.InjectionSafe = false
+	}
+	if !staticRes.SecretsClean {
+		verdict.SecurityChecks.SecretsClean = false
+	}
+
 	injections := DetectPromptInjection(rawPrompt + "\n" + diff)
 	if len(injections) > 0 {
 		verdict.Verdict = "BLOCK"
