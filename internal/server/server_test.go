@@ -54,4 +54,14 @@ func TestServerListDetailAndApprove(t *testing.T) {
 	if body.Run.CurrentState != string(fsm.StateApproved) {
 		t.Fatalf("expected APPROVED, got %s", body.Run.CurrentState)
 	}
+
+	req3 := httptest.NewRequest(http.MethodGet, "/api/runs/run-ui-1/stream", nil)
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("GET stream status=%d", rec3.Code)
+	}
+	if ct := rec3.Header().Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("expected text/event-stream, got %s", ct)
+	}
 }

@@ -50,10 +50,13 @@ interface RunDetail {
   };
 }
 
+type ArtifactTab = 'patches' | 'SpecTicket' | 'DesignDoc' | 'TestReport' | 'ReviewVerdict';
+
 export default function App() {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [activeTab, setActiveTab] = useState<ArtifactTab>('patches');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
@@ -90,7 +93,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (selectedId) void loadDetail(selectedId);
+    if (!selectedId) return;
+    void loadDetail(selectedId);
+
+    const es = new EventSource(`/api/runs/${encodeURIComponent(selectedId)}/stream`);
+    es.onmessage = (msg) => {
+      try {
+        const snap = JSON.parse(msg.data) as Partial<RunDetail>;
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                run: snap.run ?? prev.run,
+                transitions: snap.transitions ?? prev.transitions,
+                events: snap.events ?? prev.events,
+              }
+            : prev
+        );
+      } catch {
+        // Ignore malformed SSE chunks
+      }
+    };
+    return () => es.close();
   }, [selectedId]);
 
   async function submitDecision(action: 'approve' | 'reject') {
@@ -178,7 +202,7 @@ export default function App() {
               </section>
 
               <section style={{ marginBottom: 16 }}>
-                <h3>FSM Timeline</h3>
+                <h3>FSM Timeline (Live SSE)</h3>
                 <ol>
                   {(detail.transitions ?? []).map((t, idx) => (
                     <li key={idx} style={{ marginBottom: 6 }}>
@@ -210,16 +234,39 @@ export default function App() {
               </section>
 
               <section>
-                <h3>Generated Diff / Patch Viewer</h3>
-                {patches.length === 0 ? (
-                  <p style={{ color: '#6b7280' }}>No file patches recorded yet.</p>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                  {(['patches', 'SpecTicket', 'DesignDoc', 'TestReport', 'ReviewVerdict'] as ArtifactTab[]).map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setActiveTab(tab)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: '1px solid #d1d5db',
+                        background: activeTab === tab ? '#2563eb' : '#f9fafb',
+                        color: activeTab === tab ? '#fff' : '#111827',
+                      }}
+                    >
+                      {tab === 'patches' ? 'Patches / Diff' : tab}
+                    </button>
+                  ))}
+                </div>
+
+                {activeTab === 'patches' ? (
+                  patches.length === 0 ? (
+                    <p style={{ color: '#6b7280' }}>No file patches recorded yet.</p>
+                  ) : (
+                    patches.map((f, idx) => (
+                      <div key={idx} style={{ marginBottom: 12 }}>
+                        <div><strong>{f.path}</strong></div>
+                        <pre style={{ background: '#111827', color: '#f9fafb', padding: 12, borderRadius: 6, overflowX: 'auto' }}>{f.content}</pre>
+                      </div>
+                    ))
+                  )
                 ) : (
-                  patches.map((f, idx) => (
-                    <div key={idx} style={{ marginBottom: 12 }}>
-                      <div><strong>{f.path}</strong></div>
-                      <pre style={{ background: '#111827', color: '#f9fafb', padding: 12, borderRadius: 6, overflowX: 'auto' }}>{f.content}</pre>
-                    </div>
-                  ))
+                  <pre style={{ background: '#111827', color: '#f9fafb', padding: 12, borderRadius: 6, overflowX: 'auto' }}>
+                    {JSON.stringify(detail.artifacts[activeTab] ?? { status: 'not yet generated' }, null, 2)}
+                  </pre>
                 )}
               </section>
             </>
