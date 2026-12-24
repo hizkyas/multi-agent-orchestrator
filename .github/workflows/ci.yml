@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-orchestrator:
+    name: Go Test, Vet, Build & Eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Go Vet
+        run: go vet ./...
+
+      - name: Run Unit & Eval Tests
+        run: go test -v ./...
+
+      - name: Build CLI & Run Evaluation Suite
+        run: |
+          go build -o orchestrate ./cmd/orchestrator
+          ./orchestrate eval --state-dir /tmp/ci-eval
+
+  inspection-ui:
+    name: React + TypeScript UI Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Typecheck & Build
+        run: npm run build

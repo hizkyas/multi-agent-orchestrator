@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/hizkyas/orchestrator/internal/fsm"
 	"github.com/hizkyas/orchestrator/internal/llm"
 	"github.com/hizkyas/orchestrator/internal/sandbox"
+	"github.com/hizkyas/orchestrator/internal/server"
 	"github.com/hizkyas/orchestrator/internal/store"
 )
 
@@ -35,6 +37,8 @@ func main() {
 		cmdApprove(os.Args[2:], false)
 	case "eval":
 		cmdEval(os.Args[2:])
+	case "serve":
+		cmdServe(os.Args[2:])
 	default:
 		usage()
 		os.Exit(1)
@@ -47,7 +51,8 @@ func usage() {
   orchestrate status <run-id> [--state-dir .orchestrator]
   orchestrate approve <run-id> [--reviewer human] [--note "..."] [--state-dir .orchestrator]
   orchestrate reject <run-id> [--reviewer human] [--note "..."] [--state-dir .orchestrator]
-  orchestrate eval [--state-dir .orchestrator]`)
+  orchestrate eval [--state-dir .orchestrator]
+  orchestrate serve [--addr :8080] [--state-dir .orchestrator]`)
 }
 
 func cmdRun(args []string) {
@@ -173,6 +178,19 @@ func cmdEval(args []string) {
 			os.Exit(1)
 		}
 	}
+}
+
+func cmdServe(args []string) {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", ":8080", "HTTP listen address")
+	stateDir := fs.String("state-dir", ".orchestrator", "Directory for SQLite DB")
+	_ = fs.Parse(args)
+
+	st, err := store.NewSQLiteStore(filepath.Join(*stateDir, "runs.db"))
+	must(err)
+	orch := fsm.NewOrchestrator(fsm.Config{}, nil, st, nil, nil)
+	fmt.Printf("Orchestrator inspection API listening on %s\n", *addr)
+	must(http.ListenAndServe(*addr, server.NewHandler(st, orch)))
 }
 
 func must(err error) {
