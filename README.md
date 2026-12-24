@@ -10,7 +10,10 @@ A deterministic, schema-validated multi-agent software engineering orchestrator 
 - `internal/llm/` — Provider-agnostic `ModelClient`, OpenAI-compatible/Ollama HTTP client, per-agent router, retries, and token/cost accounting.
 - `internal/sandbox/` — Workspace path confinement (anti-traversal & anti-symlink-escape), command allowlist, sanitized env, and secret redactor.
 - `internal/store/` — SQLite persistence (`runs.db`), `trace.jsonl` event writer, and structured JSON logger.
+- `internal/server/` — HTTP inspection & approval API for the UI (`orchestrate serve`).
 - `internal/eval/` — Evaluation harness with 3 deterministic fixture tasks.
+- `ui/` — React + TypeScript inspection UI (run timeline, patch/diff viewer, token/latency metrics, approval buttons).
+- `.github/workflows/ci.yml` — GitHub Actions CI pipeline for Go tests/eval and UI build.
 - `schemas/` — JSON Schemas (`spec_ticket`, `design_doc`, `test_report`, `review_verdict`).
 
 ## Architecture & FSM Flow

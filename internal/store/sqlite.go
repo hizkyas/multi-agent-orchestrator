@@ -39,7 +39,9 @@ type Store interface {
 	CreateRun(r RunRecord) error
 	UpdateRun(r RunRecord) error
 	GetRun(runID string) (RunRecord, error)
+	ListRuns() ([]RunRecord, error)
 	ListTransitions(runID string) ([]TransitionRecord, error)
+	ListEvents(runID string) ([]TraceEvent, error)
 	RecordTransition(runID, fromState, toState, reason string) error
 	SaveArtifact(runID, kind, payloadJSON string) error
 	GetArtifact(runID, kind string) (string, error)
@@ -153,6 +155,12 @@ elif op == "get_run":
         sys.stderr.write("not found")
         sys.exit(2)
     print(json.dumps(dict(row)))
+elif op == "list_runs":
+    cur.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT 100")
+    print(json.dumps([dict(r) for r in cur.fetchall()]))
+elif op == "list_events":
+    cur.execute("SELECT run_id, event_type, agent_role, prompt_hash, response_hash, command, exit_code, latency_ms, tokens, cost_usd, reason, timestamp FROM events WHERE run_id=? ORDER BY id ASC", (payload["run_id"],))
+    print(json.dumps([dict(r) for r in cur.fetchall()]))
 elif op == "record_transition":
     cur.execute(
         "INSERT INTO transitions (run_id, from_state, to_state, reason, timestamp) VALUES (?, ?, ?, ?, ?)",
@@ -241,6 +249,18 @@ func (s *SQLiteStore) UpdateRun(r RunRecord) error {
 func (s *SQLiteStore) GetRun(runID string) (RunRecord, error) {
 	var out RunRecord
 	err := s.runOp("get_run", map[string]string{"run_id": runID}, &out)
+	return out, err
+}
+
+func (s *SQLiteStore) ListRuns() ([]RunRecord, error) {
+	var out []RunRecord
+	err := s.runOp("list_runs", map[string]any{}, &out)
+	return out, err
+}
+
+func (s *SQLiteStore) ListEvents(runID string) ([]TraceEvent, error) {
+	var out []TraceEvent
+	err := s.runOp("list_events", map[string]string{"run_id": runID}, &out)
 	return out, err
 }
 
