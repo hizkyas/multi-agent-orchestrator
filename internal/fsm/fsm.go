@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/hizkyas/orchestrator/internal/agents"
 	"github.com/hizkyas/orchestrator/internal/llm"
@@ -33,7 +34,7 @@ const (
 var AllowedTransitions = map[State]map[State]bool{
 	StateInit:       {StatePM: true, StateNeedsHuman: true, StateFailed: true},
 	StatePM:         {StateArchitect: true, StatePM: true, StateNeedsHuman: true, StateFailed: true},
-	StateArchitect:  {StateBackend: true, StateArchitect: true, StateNeedsHuman: true, StateFailed: true},
+	StateArchitect:  {StateBackend: true, StateQA: true, StateArchitect: true, StateNeedsHuman: true, StateFailed: true},
 	StateBackend:    {StateFrontend: true, StateBackend: true, StateNeedsHuman: true, StateFailed: true},
 	StateFrontend:   {StateQA: true, StateFrontend: true, StateNeedsHuman: true, StateFailed: true},
 	StateQA:         {StateReviewer: true, StateBackend: true, StateQA: true, StateNeedsHuman: true, StateFailed: true},
@@ -50,10 +51,11 @@ func CanTransition(from, to State) bool {
 	return targets[to]
 }
 
-// Config configures bounded retry limits for the FSM.
+// Config configures bounded retry limits and execution mode for the FSM.
 type Config struct {
 	MaxStageRetries int
 	MaxTotalRetries int
+	ParallelCoders  bool
 }
 
 // Orchestrator drives the multi-agent pipeline through deterministic FSM transitions.
@@ -161,7 +163,13 @@ func (o *Orchestrator) Run(ctx context.Context, runID, prompt string) (store.Run
 			}
 			design = d
 			_ = o.Store.SaveArtifact(runID, "DesignDoc", string(raw))
-			_ = o.transition(&rec, StateBackend, "DesignDoc validated")
+			if o.Cfg.ParallelCoders {
+				if !o.runParallelCoders(ctx, &rec, ticket, design, feedback, &stageRetries, &totalRetries) {
+					return rec, nil
+				}
+			} else {
+				_ = o.transition(&rec, StateBackend, "DesignDoc validated")
+			}
 
 		case StateBackend:
 			patch, resp, err := o.Runner.RunBackend(ctx, ticket, design, feedback)
@@ -388,4 +396,48 @@ func (o *Orchestrator) syncUsage(rec *store.RunRecord) {
 		rec.TotalTokens = u.TotalTokens
 		rec.TotalCostUSD = u.TotalCostUSD
 	}
+}
+
+func (o *Orchestrator) runParallelCoders(
+	ctx context.Context,
+	rec *store.RunRecord,
+	ticket agents.SpecTicket,
+	design agents.DesignDoc,
+	feedback string,
+	stageRetries *map[State]int,
+	totalRetries *int,
+) bool {
+	var (
+		wg         sync.WaitGroup
+		bPatch     agents.CodePatch
+		fPatch     agents.CodePatch
+		bResp      llm.CompletionResponse
+		fResp      llm.CompletionResponse
+		bErr, fErr error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		bPatch, bResp, bErr = o.Runner.RunBackend(ctx, ticket, design, feedback)
+	}()
+	go func() {
+		defer wg.Done()
+		fPatch, fResp, fErr = o.Runner.RunFrontend(ctx, ticket, design, feedback)
+	}()
+	wg.Wait()
+
+	o.recordLLM(rec.RunID, "backend", bResp)
+	o.recordLLM(rec.RunID, "frontend", fResp)
+	if bErr != nil {
+		return o.handleFailure(ctx, rec, StateBackend, stageRetries, totalRetries, bErr)
+	}
+	if fErr != nil {
+		return o.handleFailure(ctx, rec, StateFrontend, stageRetries, totalRetries, fErr)
+	}
+	bp, _ := json.Marshal(bPatch)
+	fp, _ := json.Marshal(fPatch)
+	_ = o.Store.SaveArtifact(rec.RunID, "BackendPatch", string(bp))
+	_ = o.Store.SaveArtifact(rec.RunID, "FrontendPatch", string(fp))
+	_ = o.transition(rec, StateQA, "parallel backend and frontend patches written to sandbox")
+	return true
 }

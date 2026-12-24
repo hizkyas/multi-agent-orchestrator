@@ -123,3 +123,84 @@ func TestFSMBoundedSchemaRetryToNeedsHuman(t *testing.T) {
 		t.Fatalf("expected 1 retry, got %d", rec.Retries)
 	}
 }
+
+func TestFSMParallelCodersAndRealQA(t *testing.T) {
+	dir := t.TempDir()
+	ws, err := sandbox.NewWorkspace(filepath.Join(dir, "ws"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed a real Go module in workspace so RunQA executes real `go vet` and `go test`.
+	_ = ws.WriteFile("go.mod", "module example.com/demo\n\ngo 1.22\n")
+
+	st, _ := store.NewSQLiteStore(filepath.Join(dir, "runs.db"))
+	tw, _ := store.NewTraceWriter(filepath.Join(dir, "trace.jsonl"), nil)
+
+	client := &scriptedClient{handlers: map[string]func() string{
+		"pm": func() string {
+			return `{"ticket_id":"T-2","title":"Parallel add","summary":"Add Add(a,b) function.","scope":["Add"],"acceptance_criteria":["Tests pass"],"non_goals":["UI"],"edge_cases":["Zero"]}`
+		},
+		"architect": func() string {
+			return `{"ticket_id":"T-2","architecture_summary":"Math package + UI stub.","file_map":[{"path":"math.go","owner":"backend","purpose":"Add"},{"path":"math_test.go","owner":"backend","purpose":"Test"}],"api_contracts":[],"db_contracts":[],"security_threat_notes":["Pure function"],"test_plan":["go test ./..."]}`
+		},
+		"backend": func() string {
+			return `{"summary":"Added math.go","files":[{"path":"math.go","content":"package demo\nfunc Add(a, b int) int { return a + b }\n"},{"path":"math_test.go","content":"package demo\nimport \"testing\"\nfunc TestAdd(t *testing.T) { if Add(1,2) != 3 { t.Fatal(\"bad\") } }\n"}]}`
+		},
+		"frontend": func() string {
+			return `{"summary":"Added UI stub","files":[{"path":"ui.ts","content":"export const ready = true;\n"}]}`
+		},
+		"qa": func() string {
+			return `{"ticket_id":"T-2","passed":true,"build_ok":true,"lint_ok":true,"tests_total":1,"tests_passed":1,"tests_failed":0,"coverage_delta_pct":10.0,"logs":"qa","checks":[{"name":"initial","command":"echo ok","exit_code":0,"passed":true}]}`
+		},
+		"reviewer": func() string {
+			return `{"ticket_id":"T-2","verdict":"APPROVE","summary":"Clean","findings":[],"security_checks":{"injection_safe":true,"authz_checked":true,"secrets_clean":true,"dependency_hygiene":true},"contract_checks":{"api_matches_design":true,"db_matches_design":true,"spec_criteria_met":true}}`
+		},
+	}}
+
+	router := llm.NewRouter(llm.RouterConfig{
+		Routes: llm.DefaultRoutes("scripted", "scripted-model"),
+	}, map[string]llm.ModelClient{"scripted": client})
+	runner := &agents.Runner{
+		Router:    router,
+		SchemaDir: filepath.Join("..", "..", "schemas"),
+		Workspace: ws,
+	}
+	orch := NewOrchestrator(Config{MaxStageRetries: 2, MaxTotalRetries: 5, ParallelCoders: true}, runner, st, tw, nil)
+
+	rec, err := orch.Run(context.Background(), "run-parallel", "Add Add(a,b)")
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if rec.CurrentState != string(StateNeedsHuman) {
+		t.Fatalf("expected NEEDS_HUMAN, got %s (err=%s)", rec.CurrentState, rec.ErrorMsg)
+	}
+	repJSON, err := st.GetArtifact("run-parallel", "TestReport")
+	if err != nil {
+		t.Fatalf("missing TestReport: %v", err)
+	}
+	if !containsAll(repJSON, "real-go-vet", "real-go-test") {
+		t.Fatalf("expected real-go-vet and real-go-test in TestReport, got %s", repJSON)
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !contains(s, sub) {
+			return false
+		}
+	}
+	return true
+}
+
+func contains(s, sub string) bool {
+	return len(s) >= len(sub) && (s == sub || len(sub) == 0 || indexString(s, sub) >= 0)
+}
+
+func indexString(s, sub string) int {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
