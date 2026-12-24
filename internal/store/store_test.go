@@ -56,4 +56,10 @@ func TestSQLiteStoreAndTraceWriter(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"from_state":"INIT"`) {
 		t.Fatalf("unexpected trace.jsonl: %q, err=%v", string(raw), err)
 	}
+
+	otelPath := filepath.Join(dir, "otel_spans.json")
+	spans, err := ExportOTelSpans(st, "run-1", otelPath)
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("ExportOTelSpans failed: spans=%+v, err=%v", spans, err)
+	}
 }

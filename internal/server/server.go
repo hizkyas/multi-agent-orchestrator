@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/hizkyas/orchestrator/internal/fsm"
 	"github.com/hizkyas/orchestrator/internal/store"
@@ -69,6 +71,11 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	runID := parts[0]
 
+	if len(parts) == 2 && parts[1] == "stream" {
+		s.handleRunStream(w, r, runID)
+		return
+	}
+
 	if len(parts) == 2 && (parts[1] == "approve" || parts[1] == "reject") {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -125,6 +132,52 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 		"events":      events,
 		"artifacts":   artifacts,
 	})
+}
+
+func (s *Server) handleRunStream(w http.ResponseWriter, r *http.Request, runID string) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	sendSnapshot := func() bool {
+		rec, err := s.Store.GetRun(runID)
+		if err != nil {
+			return false
+		}
+		transitions, _ := s.Store.ListTransitions(runID)
+		events, _ := s.Store.ListEvents(runID)
+		payload, _ := json.Marshal(map[string]any{
+			"run":         rec,
+			"transitions": transitions,
+			"events":      events,
+		})
+		fmt.Fprintf(w, "data: %s\n\n", payload)
+		flusher.Flush()
+		return rec.CurrentState == string(fsm.StateApproved) ||
+			rec.CurrentState == string(fsm.StateRejected) ||
+			rec.CurrentState == string(fsm.StateFailed)
+	}
+
+	if sendSnapshot() {
+		return
+	}
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			if sendSnapshot() {
+				return
+			}
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
