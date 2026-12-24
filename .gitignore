@@ -1,0 +1,18 @@
+# Binaries & build outputs
+orchestrate
+*.exe
+*.db
+*.db-journal
+
+# Runtime state & workspaces
+.orchestrator/
+workspace/
+
+# Frontend
+ui/node_modules/
+ui/dist/
+
+# Unrelated workspace files
+Task.java
+TaskManager.java
+*.class

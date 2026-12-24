@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orchestrator.local/schemas/review_verdict.schema.json",
+  "title": "ReviewVerdict",
+  "description": "Reviewer Agent output auditing git diff against SpecTicket, DesignDoc contracts, and security rules.",
+  "type": "object",
+  "required": [
+    "ticket_id",
+    "verdict",
+    "summary",
+    "findings",
+    "security_checks",
+    "contract_checks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ticket_id": { "type": "string", "minLength": 1 },
+    "verdict": {
+      "type": "string",
+      "enum": ["APPROVE", "REQUEST_CHANGES", "BLOCK"]
+    },
+    "summary": { "type": "string", "minLength": 5 },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "category", "file", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": { "type": "string", "enum": ["info", "warning", "error", "critical"] },
+          "category": { "type": "string", "enum": ["spec", "contract", "security", "quality"] },
+          "file": { "type": "string" },
+          "message": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "security_checks": {
+      "type": "object",
+      "required": ["injection_safe", "authz_checked", "secrets_clean", "dependency_hygiene"],
+      "additionalProperties": false,
+      "properties": {
+        "injection_safe": { "type": "boolean" },
+        "authz_checked": { "type": "boolean" },
+        "secrets_clean": { "type": "boolean" },
+        "dependency_hygiene": { "type": "boolean" }
+      }
+    },
+    "contract_checks": {
+      "type": "object",
+      "required": ["api_matches_design", "db_matches_design", "spec_criteria_met"],
+      "additionalProperties": false,
+      "properties": {
+        "api_matches_design": { "type": "boolean" },
+        "db_matches_design": { "type": "boolean" },
+        "spec_criteria_met": { "type": "boolean" }
+      }
+    }
+  }
+}

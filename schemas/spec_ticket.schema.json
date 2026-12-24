@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orchestrator.local/schemas/spec_ticket.schema.json",
+  "title": "SpecTicket",
+  "description": "PM Agent output defining feature scope, acceptance criteria, non-goals, and edge cases.",
+  "type": "object",
+  "required": [
+    "ticket_id",
+    "title",
+    "summary",
+    "scope",
+    "acceptance_criteria",
+    "non_goals",
+    "edge_cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ticket_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 10
+    },
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "non_goals": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "edge_cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "security_considerations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

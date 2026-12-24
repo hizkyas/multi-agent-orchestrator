@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orchestrator.local/schemas/test_report.schema.json",
+  "title": "TestReport",
+  "description": "QA Agent output summarizing test execution, lint, build status, logs, and coverage deltas.",
+  "type": "object",
+  "required": [
+    "ticket_id",
+    "passed",
+    "build_ok",
+    "lint_ok",
+    "tests_total",
+    "tests_passed",
+    "tests_failed",
+    "coverage_delta_pct",
+    "logs",
+    "checks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ticket_id": { "type": "string", "minLength": 1 },
+    "passed": { "type": "boolean" },
+    "build_ok": { "type": "boolean" },
+    "lint_ok": { "type": "boolean" },
+    "tests_total": { "type": "integer", "minimum": 0 },
+    "tests_passed": { "type": "integer", "minimum": 0 },
+    "tests_failed": { "type": "integer", "minimum": 0 },
+    "coverage_delta_pct": { "type": "number" },
+    "logs": { "type": "string" },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "command", "exit_code", "passed"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "command": { "type": "string", "minLength": 1 },
+          "exit_code": { "type": "integer" },
+          "passed": { "type": "boolean" }
+        }
+      }
+    }
+  }
+}
