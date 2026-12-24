@@ -53,8 +53,9 @@ type FileChange struct {
 
 // CodePatch is the structured output of Backend and Frontend coding agents.
 type CodePatch struct {
-	Summary string       `json:"summary"`
-	Files   []FileChange `json:"files"`
+	Summary   string       `json:"summary"`
+	Files     []FileChange `json:"files"`
+	ToolCalls []ToolCall   `json:"tool_calls,omitempty"`
 }
 
 // CheckResult records an individual build, lint, or test command execution.

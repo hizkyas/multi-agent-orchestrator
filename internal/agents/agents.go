@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -127,6 +128,15 @@ func (r *Runner) runCoder(ctx context.Context, role string, ticket SpecTicket, d
 			return CodePatch{}, resp, fmt.Errorf("%s sandbox write %q: %w", role, f.Path, err)
 		}
 	}
+	const maxToolCalls = 8
+	for i, tc := range patch.ToolCalls {
+		if i >= maxToolCalls {
+			break
+		}
+		if _, err := ExecuteTool(ctx, r.Workspace, tc); err != nil {
+			return CodePatch{}, resp, fmt.Errorf("%s tool %q failed: %w", role, tc.Tool, err)
+		}
+	}
 	return patch, resp, nil
 }
 
@@ -154,7 +164,51 @@ func (r *Runner) RunQA(ctx context.Context, ticket SpecTicket, design DesignDoc)
 	if err := json.Unmarshal(raw, &report); err != nil {
 		return TestReport{}, nil, resp, err
 	}
-	return report, raw, resp, nil
+
+	// If a Go module exists in the sandbox workspace, execute real sandboxed checks.
+	if _, statErr := os.Stat(filepath.Join(r.Workspace.RootDir, "go.mod")); statErr == nil {
+		realChecks, logs, allOK := r.runRealGoChecks(ctx)
+		report.Checks = append(report.Checks, realChecks...)
+		if logs != "" {
+			report.Logs = strings.TrimSpace(report.Logs + "\n" + logs)
+		}
+		if !allOK {
+			report.Passed = false
+			report.BuildOK = false
+			report.TestsFailed++
+		}
+	}
+
+	enforcedRaw, _ := json.Marshal(report)
+	return report, enforcedRaw, resp, nil
+}
+
+func (r *Runner) runRealGoChecks(ctx context.Context) ([]CheckResult, string, bool) {
+	cmds := []struct {
+		name string
+		args []string
+	}{
+		{name: "real-go-vet", args: []string{"vet", "./..."}},
+		{name: "real-go-test", args: []string{"test", "./..."}},
+	}
+	var checks []CheckResult
+	var logs []string
+	allOK := true
+	for _, c := range cmds {
+		res, err := r.Workspace.Exec(ctx, "go", c.args...)
+		passed := err == nil && res.ExitCode == 0
+		if !passed {
+			allOK = false
+		}
+		checks = append(checks, CheckResult{
+			Name:     c.name,
+			Command:  res.Command,
+			ExitCode: res.ExitCode,
+			Passed:   passed,
+		})
+		logs = append(logs, fmt.Sprintf("[%s exit=%d]\n%s%s", c.name, res.ExitCode, res.Stdout, res.Stderr))
+	}
+	return checks, strings.Join(logs, "\n"), allOK
 }
 
 // RunReviewer audits the diff and artifacts against SpecTicket, DesignDoc, and deterministic security rules.
